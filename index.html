@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CRICKEY CRICKET PRO</title>
+    <style>
+        body { 
+            margin: 0; 
+            background: #000; 
+            font-family: 'Arial Black', sans-serif; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            width: 100vw;
+            overflow: hidden; 
+            touch-action: none; 
+        }
+        
+        #game-container { 
+            position: relative; 
+            width: 75vh; 
+            height: 100vh; 
+            max-width: 100vw;
+            max-height: 133.33vw;
+            background: #1a1a1a; 
+            border: 2px solid #333; 
+        }
+
+        canvas { width: 100%; height: 100%; display: block; }
+        
+        /* OVERLAYS */
+        .overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 40; color: white; text-align: center; padding: 20px; box-sizing: border-box;}
+        .hud { position: absolute; top: 0; width: 100%; display: flex; justify-content: space-between; padding: 15px; box-sizing: border-box; z-index: 10; pointer-events: none; }
+        .score-box { background: rgba(0,0,0,0.8); padding: 8px 15px; border-radius: 10px; border: 2px solid #f1c40f; color: #f1c40f; font-size: 18px; }
+        
+        h1 { font-size: 8vw; color: #f1c40f; margin: 0; text-shadow: 0 0 20px gold; }
+        @media (min-width: 600px) { h1 { font-size: 50px; } }
+
+        .char-select { display: flex; gap: 10px; margin: 20px; }
+        .char-card { padding: 10px; border: 3px solid #444; cursor: pointer; border-radius: 15px; background: #222; width: 80px; font-size: 12px;}
+        .char-card.active { border-color: #2ecc71; background: rgba(46, 204, 113, 0.2); }
+        
+        /* THE BAT BUTTON */
+        #bat-btn {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 120px;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 4px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            z-index: 25;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #bat-btn:active { background: rgba(46, 204, 113, 0.4); border-color: #2ecc71; transform: translateX(-50%) scale(0.9); }
+
+        #status { position: absolute; top: 35%; width: 100%; text-align: center; font-size: 15vw; color: white; opacity: 0; pointer-events: none; z-index: 30; text-shadow: 0 0 30px rgba(255,255,255,0.5); }
+        @media (min-width: 600px) { #status { font-size: 90px; } }
+        .pop { animation: popAnim 0.7s forwards; }
+        @keyframes popAnim { 0% { opacity: 0; transform: scale(0.4); } 30% { opacity: 1; transform: scale(1.3); } 100% { opacity: 0; transform: scale(1); } }
+        
+        #cooldown { width: 80px; height: 6px; background: #111; margin-top: 5px; border-radius: 3px; overflow: hidden; }
+        #cd-fill { height: 100%; width: 100%; background: #0f0; }
+
+        .menu-btn { padding: 15px 40px; font-size: 24px; background: #2ecc71; color: white; border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 6px #1e8449; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="start-screen" class="overlay">
+        <h1 id="title">CRICKEY CRICKET</h1>
+        <p id="sub-msg">SELECT PLAYER & BAT</p>
+        <div class="char-select">
+            <div class="char-card active" id="char1" onclick="setChar('red', 'char1')">
+                <div style="width:30px; height:30px; background:#e74c3c; margin:auto; border-radius:5px;"></div>
+                PRO
+            </div>
+            <div class="char-card" id="char2" onclick="setChar('blue', 'char2')">
+                <div style="width:30px; height:30px; background:#3498db; margin:auto; border-radius:5px;"></div>
+                LEGEND
+            </div>
+        </div>
+        <button class="menu-btn" onclick="startGame()">START MATCH</button>
+        <p style="margin-top:15px; color:#aaa; font-size: 14px;">Best Score: <span id="hi-score-disp">0</span></p>
+    </div>
+
+    <div class="hud">
+        <div class="score-box">RUNS: <span id="score">0</span></div>
+        <div class="score-box">BEST: <span id="hi-score">0</span></div>
+    </div>
+    
+    <div id="status">SIX!</div>
+    
+    <div id="bat-btn" onmousedown="swing()" ontouchstart="event.preventDefault(); swing();">
+        <div style="font-weight: bold;">SWING</div>
+        <div id="cooldown"><div id="cd-fill"></div></div>
+    </div>
+
+    <canvas id="c" width="600" height="800"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const startScreen = document.getElementById("start-screen");
+    const cdFill = document.getElementById("cd-fill");
+    
+    let audioCtx;
+    let score = 0;
+    let hiScore = localStorage.getItem("crickeyHiScore") || 0;
+    let gameRunning = false;
+    let canSwing = true;
+    let swingFrame = 0;
+    let charColor = "#e74c3c";
+    let ball = { active: false, x: 300, y: 250, vx: 0, vy: 0, size: 5, type: 'fast' };
+    let bowlerColor = "orange";
+
+    document.getElementById("hi-score").innerText = hiScore;
+    document.getElementById("hi-score-disp").innerText = hiScore;
+
+    function setChar(color, id) {
+        charColor = color === 'red' ? "#e74c3c" : "#3498db";
+        document.querySelectorAll('.char-card').forEach(c => c.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    
+    function playSound(freq, type, dur, vol=0.1) {
+        if(!audioCtx) return;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        g.gain.setValueAtTime(vol, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + dur);
+    }
+
+    function drawStadium() {
+        ctx.fillStyle = "#0a0a2e"; ctx.fillRect(0,0,600,800);
+        ctx.fillStyle = "white"; ctx.fillRect(50, 50, 40, 20); ctx.fillRect(510, 50, 40, 20);
+        ctx.shadowBlur = 40; ctx.shadowColor = "white";
+        ctx.fillRect(55, 55, 30, 10); ctx.fillRect(515, 55, 30, 10); ctx.shadowBlur = 0;
+        ctx.fillStyle = "#111"; ctx.fillRect(0, 100, 600, 150);
+        for(let i=0; i<300; i++) {
+            ctx.fillStyle = Math.random() > 0.95 ? "#fff" : `hsl(${Math.random()*360}, 30%, 40%)`;
+            ctx.beginPath(); ctx.arc(Math.random()*600, 110 + Math.random()*110, 1.5, 0, 7); ctx.fill();
+        }
+        ctx.fillStyle = "#1e5d2f"; ctx.beginPath();
+        ctx.ellipse(300, 850, 700, 650, 0, 0, Math.PI, true); ctx.fill();
+        ctx.strokeStyle = "#ccc"; ctx.lineWidth = 8; ctx.beginPath();
+        ctx.ellipse(300, 850, 550, 580, 0, Math.PI, 0); ctx.stroke();
+        ctx.fillStyle = "#d4b483"; ctx.beginPath();
+        ctx.moveTo(285, 250); ctx.lineTo(315, 250); ctx.lineTo(460, 800); ctx.lineTo(140, 800); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 3; ctx.strokeRect(170, 680, 260, 12);
+    }
+
+    function drawCharacter(x, y, scale, bodyColor, isStriker) {
+        ctx.save();
+        ctx.translate(x, y); ctx.scale(scale, scale);
+        ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(0, 5, 15, 5, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = "#ffdbac"; ctx.beginPath(); ctx.arc(0, -45, 12, 0, 7); ctx.fill();
+        ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(0, -50, 13, 3.1, 0); ctx.fill();
+        ctx.fillStyle = bodyColor; ctx.fillRect(-15, -35, 30, 42);
+        if(isStriker) {
+            ctx.save();
+            ctx.rotate(swingFrame > 0 ? -2.4 : 0.6);
+            ctx.fillStyle = "#111"; ctx.fillRect(12, -20, 6, 35);
+            ctx.fillStyle = "#e5c494"; ctx.fillRect(5, 15, 20, 75);
+            ctx.strokeStyle = "#6d4c41"; ctx.lineWidth = 2; ctx.strokeRect(5, 15, 20, 75);
+            ctx.restore();
+        }
+        ctx.restore();
+    }
+
+    function spawnBall() {
+        if(!gameRunning) return;
+        const types = ['fast', 'slow', 'spin', 'vfast'];
+        const t = types[Math.floor(Math.random()*types.length)];
+        ball = {
+            active: true, x: 300, y: 250, 
+            vy: t === 'vfast' ? 17 : (t === 'fast' ? 12 : (t === 'spin' ? 9 : 6)),
+            vx: t === 'spin' ? (Math.random()-0.5)*5 : 0,
+            size: 5
+        };
+        bowlerColor = t === 'vfast' ? 'red' : (t === 'fast' ? 'orange' : (t === 'spin' ? 'blue' : 'green'));
+    }
+
+    function update() {
+        if (!gameRunning) return;
+        drawStadium();
+        drawCharacter(300, 215, 0.6, "#eee", false);
+        ctx.fillStyle = bowlerColor; ctx.beginPath(); ctx.arc(315, 185, 8, 0, 7); ctx.fill();
+        if (ball.active) {
+            ball.y += ball.vy; ball.x += ball.vx;
+            ball.size = 5 + (ball.y - 250) * 0.1;
+            ctx.fillStyle = "#d32f2f"; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.size, 0, 7); ctx.fill();
+            if (ball.y > 850) endGame();
+        } else {
+            if (Math.random() > 0.988) spawnBall();
+        }
+        drawCharacter(300, 730, 1.4, charColor, true);
+        if (swingFrame > 0) swingFrame--;
+        requestAnimationFrame(update);
+    }
+
+    function swing() {
+        if (!gameRunning || !canSwing) return;
+        initAudio();
+        playSound(500, 'triangle', 0.15, 0.05);
+        swingFrame = 18; canSwing = false;
+        cdFill.style.width = "0%";
+        if (ball.active && ball.y > 640 && ball.y < 800) {
+            const hit = Math.abs(ball.y - 720);
+            let runs = hit < 22 ? 6 : (hit < 55 ? 4 : 1);
+            score += runs; document.getElementById("score").innerText = score;
+            const st = document.getElementById("status");
+            st.innerText = runs === 6 ? "SIX! 🔥" : (runs === 4 ? "FOUR! 🏏" : "SINGLE");
+            st.classList.remove("pop"); void st.offsetWidth; st.classList.add("pop");
+            playSound(150, 'square', 0.25, 0.15);
+            ball.active = false;
+        }
+        setTimeout(() => {
+            canSwing = true;
+            cdFill.style.width = "100%";
+        }, 750);
+    }
+
+    function startGame() {
+        initAudio();
+        score = 0; document.getElementById("score").innerText = 0;
+        ball.active = false;
+        swingFrame = 0;
+        canSwing = true;
+        cdFill.style.width = "100%";
+        gameRunning = true;
+        startScreen.style.display = "none";
+        update();
+    }
+
+    function endGame() {
+        gameRunning = false;
+        if (score > hiScore) {
+            hiScore = score;
+            localStorage.setItem("crickeyHiScore", hiScore);
+            document.getElementById("hi-score").innerText = hiScore;
+            document.getElementById("hi-score-disp").innerText = hiScore;
+        }
+        startScreen.style.display = "flex";
+        document.getElementById("title").innerText = "OUT!";
+        document.getElementById("sub-msg").innerText = "FINAL SCORE: " + score;
+    }
+
+    // Still allow spacebar and screen-wide clicks
+    window.addEventListener("keydown", (e) => e.code === "Space" && swing());
+</script>
+</body>
+</html>
